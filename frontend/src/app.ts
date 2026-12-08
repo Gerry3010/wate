@@ -168,6 +168,16 @@ export class WateApp {
       const values = Object.fromEntries(Object.entries(sizes).map(([k, v]) => [`root.${k}`, v]));
       void ConfigService.Set(values).catch((err) => console.warn("root panel size:", err));
     };
+    // Dragged by its bar, the panel floats: out of its dock first, then where it is let go.
+    this.rootPanel.onFloat = () => {
+      this.rootPanel.setLayout("overlay", false);
+      this.placeRootPanel();
+    };
+    this.rootPanel.onMoved = (sizes) => {
+      this.placeRootFab();
+      const values = Object.fromEntries(Object.entries(sizes).map(([k, v]) => [`root.${k}`, v]));
+      void ConfigService.Set({ ...values, "root.layout": "overlay" }).catch((err) => console.warn("root panel place:", err));
+    };
     this.bell = new NoticeBell({
       open: (id) => void NoticeService.Open(id).catch((err) => console.warn("open notice:", err)),
       markAllRead: () => void NoticeService.MarkAllRead().catch((err) => console.warn("notices:", err)),
@@ -1109,9 +1119,12 @@ export class WateApp {
             checked: layout === current,
             onSelect: () => void ConfigService.Set({ "root.layout": layout }).catch((err) => console.warn("root layout:", err)),
           })),
+          ...(current === "overlay" && this.rootPanel.offCentre
+            ? [{ label: "Back to the middle", onSelect: () => void ConfigService.Set({ "root.overlay_x": 50, "root.overlay_y": 50 }).catch((err) => console.warn("root panel place:", err)) }]
+            : []),
           {
             label: "Docked",
-            hint: dockable(current) ? "beside the terminals" : "not for the overlay",
+            hint: dockable(current) ? "beside the terminals" : "not while floating",
             checked: this.config.root.docked && dockable(current),
             disabled: !dockable(current),
             onSelect: () => void ConfigService.Set({ "root.docked": !this.config.root.docked }).catch((err) => console.warn("root docked:", err)),
@@ -1124,8 +1137,9 @@ export class WateApp {
 
   /**
    * Put the root panel where its layout wants it. Floating, it lies over everything; docked, it
-   * is a flex item that takes its room from the terminals: in .main after the sidebar (so at the
-   * window's right edge, where the floating drawer appears too) or between the tab bar and .main.
+   * is a flex item that takes its room from the terminals: in .main between them and the sidebar
+   * (where the floating drawer appears too, so the sidebar stays at the window's edge either
+   * way) or between the tab bar and .main.
    */
   private placeRootPanel() {
     const el = this.rootPanel.element;
@@ -1134,7 +1148,7 @@ export class WateApp {
     const had = el.contains(document.activeElement);
     switch (this.rootPanel.dockedAt) {
       case "side":
-        if (el.parentElement !== this.main || el.nextElementSibling) this.main.append(el);
+        if (el.parentElement !== this.main || el.nextElementSibling !== this.sidebar.element) this.main.insertBefore(el, this.sidebar.element);
         break;
       case "top":
         if (el.nextElementSibling !== this.main) app.insertBefore(el, this.main);
@@ -1149,6 +1163,13 @@ export class WateApp {
 
   /** Keep the Root button clear of the sidebar and of the root panel itself (see fabRight). */
   private placeRootFab() {
+    // A floating drawer or drop-down stops at the sidebar rather than covering it.
+    const sidebar = this.sidebar?.element;
+    const beside = sidebar && !sidebar.hidden ? `${Math.round(sidebar.getBoundingClientRect().width)}px` : "0px";
+    if (this.rootPanel && this.rootPanel.element.style.getPropertyValue("--root-right") !== beside) {
+      this.rootPanel.element.style.setProperty("--root-right", beside);
+      if (this.rootPanel.open) this.rootPanel.pane?.relayout();
+    }
     const obstacles: Obstacle[] = [];
     for (const el of [this.sidebar?.element, this.rootPanel?.element]) {
       if (!el || el.hidden) continue;

@@ -887,19 +887,23 @@ html, body {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
 }
 .root-panel[hidden] { display: none; }
-.root-panel.root-drawer { top: 38px; right: 0; bottom: 0; width: clamp(320px, var(--root-drawer-w), 85vw); border-width: 0 0 0 1px; }
+/* Floating, the drawer and the drop-down stop at the Claude sidebar (--root-right, its width
+   while it is open) rather than lying over it. */
+.root-panel.root-drawer { top: 38px; right: var(--root-right, 0px); bottom: 0; width: clamp(320px, var(--root-drawer-w), 85vw); border-width: 0 0 0 1px; }
+/* The floating panel sits with its centre at --root-overlay-x/y (the middle unless it has been
+   dragged by its bar), and never further out than the window's edges. */
 .root-panel.root-overlay {
   --w: clamp(320px, var(--root-overlay-w), 85vw);
   --h: clamp(160px, var(--root-overlay-h), 85vh);
-  left: calc((100vw - var(--w)) / 2);
-  top: calc((100vh - var(--h)) / 2);
+  left: clamp(0px, calc(var(--root-overlay-x, 50vw) - var(--w) / 2), calc(100vw - var(--w)));
+  top: clamp(0px, calc(var(--root-overlay-y, 50vh) - var(--h) / 2), calc(100vh - var(--h)));
   width: var(--w);
   height: var(--h);
   border-radius: 10px;
 }
 /* The rounding is clipped inside, so the resize handles can reach over the edge. */
 .root-panel.root-overlay .root-panel-body { border-radius: 9px; overflow: hidden; }
-.root-panel.root-top { top: 38px; left: 0; right: 0; height: clamp(160px, var(--root-top-h), 85vh); border-width: 0 0 1px 0; }
+.root-panel.root-top { top: 38px; left: 0; right: var(--root-right, 0px); height: clamp(160px, var(--root-top-h), 85vh); border-width: 0 0 1px 0; }
 /* Docked it is one more flex item: right of the content and the sidebar in .main, or between
    the tab bar and .main. Hidden, it takes no room at all. */
 .root-panel.docked { position: relative; inset: auto; z-index: auto; flex: none; box-shadow: none; }
@@ -917,8 +921,12 @@ html, body {
 .root-resize[data-edge="sw"] { bottom: -4px; left: -4px; width: 10px; height: 10px; cursor: nesw-resize; }
 .root-resize:hover, .root-resize.active { background: color-mix(in srgb, #785cd4 45%, transparent); }
 /* While dragging, the terminal underneath must not take the pointer or start a selection. */
-.root-panel.resizing { user-select: none; }
-.root-panel.resizing .root-panel-body { pointer-events: none; }
+.root-panel.resizing, .root-panel.moving { user-select: none; }
+.root-panel.resizing .root-panel-body, .root-panel.moving .root-panel-body { pointer-events: none; }
+/* The root pane's bar is the panel's title bar: it can be grabbed and dragged. */
+.root-panel .pane-bar.root-grip { cursor: grab; }
+.root-panel.moving { cursor: grabbing; }
+.root-panel .pane-bar.root-grip button { cursor: default; }
 .root-panel-body { flex: 1 1 auto; min-height: 0; display: flex; }
 .root-panel-body > .pane { border-radius: 0; outline: none; }
 .root-fab {

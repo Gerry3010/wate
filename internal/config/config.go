@@ -122,6 +122,10 @@ type Root struct {
 	TopHeight     float64 `toml:"top_height" json:"top_height"`
 	OverlayWidth  float64 `toml:"overlay_width" json:"overlay_width"`
 	OverlayHeight float64 `toml:"overlay_height" json:"overlay_height"`
+	// Where the floating panel's centre is, in percent of the window; dragging it by its bar
+	// sets them (50 and 50 is the middle).
+	OverlayX float64 `toml:"overlay_x" json:"overlay_x"`
+	OverlayY float64 `toml:"overlay_y" json:"overlay_y"`
 	// Cwd is where it runs; its auto-memory belongs to that directory.
 	Cwd   string `toml:"cwd" json:"cwd"`
 	Model string `toml:"model" json:"model"`
@@ -311,6 +315,8 @@ func finish(c Config) Config {
 	c.Root.TopHeight = panelPercent(c.Root.TopHeight, 50)
 	c.Root.OverlayWidth = panelPercent(c.Root.OverlayWidth, 72)
 	c.Root.OverlayHeight = panelPercent(c.Root.OverlayHeight, 78)
+	c.Root.OverlayX = min(max(c.Root.OverlayX, 0), 100)
+	c.Root.OverlayY = min(max(c.Root.OverlayY, 0), 100)
 	c.Root.Cwd = ExpandHome(c.Root.Cwd)
 	c.Root.Instructions = ExpandHome(c.Root.Instructions)
 	c.Root.WaitingMinutes = max(c.Root.WaitingMinutes, 0)

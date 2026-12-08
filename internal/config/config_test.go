@@ -54,6 +54,19 @@ func TestRootPanelSizes(t *testing.T) {
 	}
 }
 
+func TestFloatingPanelPosition(t *testing.T) {
+	if d := Defaults().Root; d.OverlayX != 50 || d.OverlayY != 50 {
+		t.Fatalf("defaults: x %v y %v, want the middle", d.OverlayX, d.OverlayY)
+	}
+	c, err := Parse([]byte("[root]\noverlay_x = 12.5\noverlay_y = 140\n"), Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := c.Root; r.OverlayX != 12.5 || r.OverlayY != 100 {
+		t.Fatalf("got x %v y %v, want 12.5 and 100", r.OverlayX, r.OverlayY)
+	}
+}
+
 func TestParseOverlay(t *testing.T) {
 	c, err := Parse([]byte(`
 [terminal]

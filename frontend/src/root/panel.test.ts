@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dockable, dragSizes, edgesFor, fabRight, rootLayout, sizeKeys, type PanelSizes } from "./panel";
+import { dockable, dragSizes, edgesFor, fabRight, floatingAt, movedTo, rootLayout, sizeKeys, type PanelSizes } from "./panel";
 
 describe("fabRight", () => {
   const w = 1600;
@@ -17,6 +17,34 @@ describe("fabRight", () => {
     const dropDown = { left: 0, right: 1600, bottom: 500 };
     const overlay = { left: 224, right: 1376, bottom: 890 };
     expect(fabRight([dropDown, overlay], w, h)).toBe(16);
+  });
+  it("moves left of a drawer that opens beside the sidebar, whichever comes first", () => {
+    const sidebar = { left: 1320, right: 1600, bottom: 1000 };
+    const drawer = { left: 600, right: 1320, bottom: 1000 };
+    expect(fabRight([drawer, sidebar], w, h)).toBe(1016);
+    expect(fabRight([sidebar, drawer], w, h)).toBe(1016);
+    // Without the sidebar, a drawer that stops short of the edge is somebody else's business.
+    expect(fabRight([drawer], w, h)).toBe(16);
+  });
+});
+
+describe("moving the panel by its bar", () => {
+  const win = { width: 1600, height: 1000 };
+  const rect = { left: 400, top: 200, right: 1200, bottom: 800 }; // 800 × 600, centred at 800/500
+
+  it("keeps the spot where the bar was grabbed under the pointer", () => {
+    // Grabbed 100 px in from its left edge and 10 px down, dropped at (300, 110).
+    expect(movedTo(rect, 100, 10, 300, 110, win)).toEqual({ overlay_x: 37.5, overlay_y: 40 });
+  });
+
+  it("stays inside the window", () => {
+    expect(movedTo(rect, 100, 10, -500, -500, win)).toEqual({ overlay_x: 25, overlay_y: 30 });
+    expect(movedTo(rect, 100, 10, 5000, 5000, win)).toEqual({ overlay_x: 75, overlay_y: 70 });
+  });
+
+  it("takes a drawer off its edge at the same size and place", () => {
+    const drawer = { left: 880, top: 38, right: 1600, bottom: 1000 };
+    expect(floatingAt(drawer, win)).toEqual({ overlay_width: 45, overlay_height: 85, overlay_x: 77.5, overlay_y: 51.9 });
   });
 });
 
@@ -48,7 +76,7 @@ describe("docking and edges", () => {
 
 describe("dragSizes", () => {
   const win = { width: 2000, height: 1000 };
-  const sizes: PanelSizes = { drawer_width: 45, top_height: 50, overlay_width: 72, overlay_height: 78 };
+  const sizes: PanelSizes = { drawer_width: 45, top_height: 50, overlay_width: 72, overlay_height: 78, overlay_x: 50, overlay_y: 50 };
   const drawer = { left: 1100, top: 38, right: 2000, bottom: 1000 };
   const top = { left: 0, top: 38, right: 2000, bottom: 538 };
   const overlay = { left: 280, top: 110, right: 1720, bottom: 890 }; // centred on (1000, 500)

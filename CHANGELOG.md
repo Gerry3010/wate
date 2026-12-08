@@ -198,6 +198,11 @@ Each `## [x.y.z]` section becomes the body of the matching GitHub release.
   skips the panes that are running again. wate then watches each pane for half a minute: where
   Claude does not come up, or ends at once, the Resume block comes back and the bell says so,
   so the session can be tried again in its own pane.
+- The root agent's panel can be moved: drag the root pane's bar and it floats wherever you let
+  go. A drawer or a drop-down comes off its edge at the size it had. The place is kept in
+  `[root] overlay_x` and `overlay_y` (the centre, in percent of the window), the floating panel
+  stays inside the window, and "Back to the middle" in the pane menu centres it again. The
+  centred overlay is called "Floating" now.
 - `wate_session_resume` with a session id also finds a pane where that session ended and whose
   shell is free again, and starts it there. A session that has to be started over no longer
   leaves an empty pane behind.
@@ -250,6 +255,14 @@ Each `## [x.y.z]` section becomes the body of the matching GitHub release.
   DataTransfer: it advertises `text/uri-list` and then hands out nothing.
 
 ### Fixed
+- A floating root drawer or drop-down covered the Claude sidebar. They now stop at its edge
+  while it is open, and the Root button moves left of both.
+- `wate --version` started a whole second wate: unknown options were passed over. It came up as
+  the first instance, because the record naming the running wate (`socket` in the state
+  directory) had gone missing at some point. It restored every tab and started a second root
+  agent on the same session, which took Remote Control away from the real one. Unknown options
+  now print the usage and exit, and a running wate puts its record back within 30 seconds if
+  it has gone.
 - One session could come back in two panes. After a restart in which it failed to come up, the
   root agent had opened it in a new pane while the old one still offered it, and on 4 Dec 2026
   the next restart started it in both: two Claudes writing one transcript. Now only one pane
