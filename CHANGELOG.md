@@ -198,6 +198,15 @@ Each `## [x.y.z]` section becomes the body of the matching GitHub release.
   skips the panes that are running again. wate then watches each pane for half a minute: where
   Claude does not come up, or ends at once, the Resume block comes back and the bell says so,
   so the session can be tried again in its own pane.
+- `wate_session_resume` with a session id also finds a pane where that session ended and whose
+  shell is free again, and starts it there. A session that has to be started over no longer
+  leaves an empty pane behind.
+- `wate_sessions` says whether Claude Code registered each session (`registered`). Claude Code's
+  SendMessage and ListAgents cannot reach a session it keeps no record of in
+  `~/.claude/sessions`, and wate cannot switch Remote Control on in it.
+- The root agent may close an empty pane in any tab: a shell at its prompt with nothing running
+  and no session offered for resuming. Every other pane outside its own tab stays out of its
+  reach.
 - A tab can take any colour: "Custom…" at the end of the colours in the tab menu opens the
   system's colour picker, and the tab shows each colour as you pick it. A colour of your own is
   marked there with its swatch and value.
@@ -241,6 +250,19 @@ Each `## [x.y.z]` section becomes the body of the matching GitHub release.
   DataTransfer: it advertises `text/uri-list` and then hands out nothing.
 
 ### Fixed
+- One session could come back in two panes. After a restart in which it failed to come up, the
+  root agent had opened it in a new pane while the old one still offered it, and on 4 Dec 2026
+  the next restart started it in both: two Claudes writing one transcript. Now only one pane
+  offers a session, an offer goes away as soon as the session runs somewhere else, and every
+  resume (the Resume block, Reopen, the root agent) asks the backend first, which refuses a
+  session that runs or is starting in another pane and says why in the bell.
+- After a reboot on 4 Dec 2026, none of the 29 sessions wate brought back in the same second
+  registered with Claude Code, so SendMessage, ListAgents and Remote Control could not reach
+  them. Why is not known; every session started on its own later registered at once. Sessions
+  brought back together now start a second and a half apart, and wate checks that each one has
+  registered within 20 seconds. One that has not, it ends and starts once more in the same pane,
+  since it has only just come back and waits at an empty prompt. If the second start does not
+  register either, the bell says so and wate stops trying for the rest of that run.
 - The Root button sat in the window's bottom-right corner whatever was there, and with the
   Claude sidebar open it covered "+ New session". It now moves left of the sidebar, and of the
   root agent's drawer while that is open, and goes back to the corner when they close.

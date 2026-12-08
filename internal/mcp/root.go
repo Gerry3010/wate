@@ -55,9 +55,11 @@ func registerRoot(s *mcp.Server) {
 		Description: "List every Claude Code session running in wate, in all tabs and windows: pane, " +
 			"tab, directory, title, status and phase (working, permission = blocked on the user, done), " +
 			"whether it ended on a question, context usage, how many minutes it has sat unattended, " +
-			"its session id and transcript path, whether you opened it, and whether Remote Control is " +
-			"on (with the URL it can be continued at). Read a transcript's last lines to see what a " +
-			"session is up to.",
+			"its session id and transcript path, whether you opened it, whether Remote Control is " +
+			"on (with the URL it can be continued at), and whether Claude Code registered it " +
+			"(registered: false means SendMessage and ListAgents do not reach it and Remote Control " +
+			"cannot be switched on; ending it and wate_session_resume with its id fixes that). Read a " +
+			"transcript's last lines to see what a session is up to.",
 	}, func(_ context.Context, _ *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
 		return call(ctl.Request{Cmd: "sessions"})
 	})
@@ -144,10 +146,13 @@ func registerRoot(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "wate_session_resume",
 		Description: "Bring back a Claude Code session in the pane it ran in, the way its Resume block does after a " +
-			"restart: by session id, or every session that is offered when you leave it empty. A session " +
-			"that is running already is not offered, so nothing runs twice. Lists what was started. wate " +
-			"then watches each pane for half a minute; where Claude does not come up or ends at once, the " +
-			"Resume block comes back and the bell says so (wate_notifications), so you can try again.",
+			"restart: by session id, or every session that is offered when you leave it empty. With an id, " +
+			"a pane where that session ended and whose shell is free again will do as well. A session runs " +
+			"in one pane only: one running already, or offered by two panes, is skipped (listed with the " +
+			"reason). Lists what was started; the starts follow each other a second and a half apart. wate " +
+			"then watches each pane: where Claude does not come up or ends at once, the Resume block comes " +
+			"back and the bell says so (wate_notifications), so you can try again. One that comes up " +
+			"without registering is started once more by itself.",
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in resumeIn) (*mcp.CallToolResult, any, error) {
 		return call(ctl.Request{Cmd: "session-resume", Name: in.SessionID})
 	})

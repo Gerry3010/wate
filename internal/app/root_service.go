@@ -122,6 +122,10 @@ type RootSession struct {
 	// RemoteControl is on when the session can be continued at RemoteControlURL as well.
 	RemoteControl    bool   `json:"remote_control"`
 	RemoteControlURL string `json:"remote_control_url,omitempty"`
+	// Registered is false when Claude Code keeps no record of the session (~/.claude/sessions):
+	// then its SendMessage and ListAgents do not find it, and wate cannot tell whether it sits
+	// at its prompt, so Remote Control cannot be switched on either.
+	Registered bool `json:"registered"`
 }
 
 // Sessions is the session table, every window's, for the root agent.
@@ -143,6 +147,7 @@ func (r *RootService) sessions(list []agent.Session) []RootSession {
 			IsRoot:            s.PaneID == root,
 		}
 		if st, ok := r.procState(s.PaneID); ok {
+			rs.Registered = true
 			rs.RemoteControlURL = st.RemoteControlURL()
 			rs.RemoteControl = rs.RemoteControlURL != ""
 		}

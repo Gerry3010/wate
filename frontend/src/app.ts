@@ -31,6 +31,22 @@ function inEditor(target: EventTarget | null): boolean {
   return !!(target as HTMLElement | null)?.closest?.(".cm-editor");
 }
 
+/** A Claude Code session in the shape the session file keeps. */
+function savedOf(s: Session): SavedClaude {
+  return {
+    title: s.title || s.message || "Claude Code",
+    sessionId: s.session_id || undefined,
+    cwd: s.cwd || undefined,
+    model: s.context?.model || undefined,
+    contextPercent: s.context_percent || undefined,
+  };
+}
+
+/** Is the pane's shell at its prompt, with nothing running in front of it? */
+function atShell(p: TerminalPane): boolean {
+  return p.running === "";
+}
+
 /** Where a new pane goes: which pane is split, in which direction, and on which side of it. */
 export interface SplitAt {
   dir?: Dir;
@@ -52,6 +68,12 @@ const RESTORE_SCROLLBACK = 48 * 1024;
 
 /** How often a window saves its state even when nothing told it to (see the constructor). */
 const PERIODIC_SAVE_MS = 3 * 60 * 1000;
+/**
+ * Sessions brought back together start this far apart. On 4 Dec 2026 all 29 sessions wate
+ * started in the same second after a reboot ran without registering with Claude Code; every
+ * one started on its own later did register.
+ */
+const RESUME_SPACING_MS = 1500;
 
 export class WateApp {
   readonly tabs: Tab[] = [];
@@ -369,6 +391,9 @@ export class WateApp {
     // brought back from a backup, or a named session, can name one, and a second
     // `claude --resume` of it would have two Claudes writing one transcript.
     const live = await this.liveSessionIds();
+    // Nor is one session offered by two panes: on 4 Dec 2026 a pane it had failed to come up
+    // in still pointed at it, beside the pane it had been opened in afterwards.
+    const offered = new Set<string>();
     for (const st of saved) {
       const tab = new Tab();
       tab.customTitle = st.title ?? "";
@@ -388,7 +413,9 @@ export class WateApp {
           }));
         } else {
           const pane = this.makeTerminal(tab, { cwd: sp.cwd, replay: sp.replay, visible: false });
-          if (sp.claude && !(sp.claude.sessionId && live.has(sp.claude.sessionId))) {
+          const sid = sp.claude?.sessionId;
+          if (sp.claude && !(sid && (live.has(sid) || offered.has(sid)))) {
+            if (sid) offered.add(sid);
             this.offers.remember(pane.id, sp.claude);
             pane.setNotice(this.claudeNotice(pane, sp.claude));
           }
@@ -426,16 +453,9 @@ export class WateApp {
   /** The Claude Code session running in a pane, in the shape the session file keeps. */
   private claudeOf(p: TerminalPane): SavedClaude | undefined {
     const s = this.agents.forPane(p.id);
-    const live: SavedClaude | undefined = s && {
-      title: s.title || s.message || "Claude Code",
-      sessionId: s.session_id || undefined,
-      cwd: s.cwd || undefined,
-      model: s.context?.model || undefined,
-      contextPercent: s.context_percent || undefined,
-    };
     // A pane restored from the file has nothing live in it; without the fallback its offer
     // to resume would be dropped by the very next save.
-    return this.offers.forSave(p.id, live);
+    return this.offers.forSave(p.id, s && savedOf(s));
   }
 
   /** The block a restored pane shows where its Claude session was: one click brings it back. */
@@ -452,14 +472,44 @@ export class WateApp {
     };
   }
 
-  /** Bring a restored pane's Claude session back where it was. */
-  private async reopenIn(pane: TerminalPane, c: SavedClaude): Promise<void> {
+  /**
+   * Bring a pane's Claude session back where it was. Starts queue up behind each other, a
+   * moment apart; resolves once this one has been typed in, or refused.
+   */
+  private reopenIn(pane: TerminalPane, c: SavedClaude, retry = false): Promise<boolean> {
+    const turn = this.resumeLine.then(() => this.startResume(pane, c, retry));
+    this.resumeLine = turn.then(() => new Promise((done) => window.setTimeout(done, RESUME_SPACING_MS)));
+    return turn;
+  }
+
+  private async startResume(pane: TerminalPane, c: SavedClaude, retry: boolean): Promise<boolean> {
+    if (this.paneById(pane.id) !== pane) return false;
+    // The backend has the last word: it knows every window's sessions, and watches the start.
+    const refused = await AgentService.BeginResume({
+      pane: pane.id,
+      session_id: c.sessionId ?? "",
+      title: c.title,
+      cwd: c.cwd ?? "",
+      tab: this.tabOfPane(pane.id)?.title ?? "",
+      retry,
+    }).catch((err) => {
+      console.warn("resume:", err);
+      return "";
+    });
+    if (refused) {
+      console.warn(`resume in ${pane.id}: ${refused}`);
+      this.offers.forget(pane.id);
+      this.scheduleSave();
+      return false;
+    }
+    this.ended.delete(pane.id);
     // Through ClaudeArgs, not assembled here: a session brought back this way has to come back
     // with the same flags one wate starts itself, or it returns without the pane tools and
     // cannot answer a restart with anything but the shell.
     const cmd = this.config.claude.command || "claude";
     const args = (await ConfigService.ClaudeArgs(c.sessionId ?? "").catch(() => null)) ?? [cmd];
     pane.runCommand(shellCommand(c.sessionId ? args : [...args, "--continue"]));
+    return true;
   }
 
   /**
@@ -506,6 +556,30 @@ export class WateApp {
   /** Backend event: a session changed. */
   onAgentStatus(s: Session) {
     this.agents.apply(s);
+    if (s.status === "idle") {
+      // Remembered for wate_session_resume with this id, which may bring it back right here.
+      if (s.session_id && this.paneById(s.pane_id) instanceof TerminalPane) this.ended.set(s.pane_id, savedOf(s));
+      return;
+    }
+    this.ended.delete(s.pane_id);
+    if (s.session_id) this.retireOffersOf(s.session_id, s.pane_id);
+  }
+
+  /**
+   * A session runs in pane now: any other pane still offering it is out of date, and resuming
+   * it there would put a second Claude on its transcript.
+   */
+  private retireOffersOf(session: string, pane: string) {
+    let changed = false;
+    for (const t of this.tabs) {
+      for (const p of t.panes.values()) {
+        if (p.id === pane || !(p instanceof TerminalPane) || this.offers.offerFor(p.id)?.sessionId !== session) continue;
+        this.offers.forget(p.id);
+        p.dismissNotice();
+        changed = true;
+      }
+    }
+    if (changed) this.scheduleSave();
   }
 
   /** Last status painted per pane, so an unchanged one costs no DOM work. */
@@ -513,6 +587,12 @@ export class WateApp {
 
   /** Resume offers carried over from the state file; see ResumeOffers. */
   private offers = new ResumeOffers();
+
+  /** The session that ended last in each pane, while the pane has no other (onAgentStatus). */
+  private ended = new Map<string, SavedClaude>();
+
+  /** Where the next session start queues up (reopenIn). */
+  private resumeLine: Promise<unknown> = Promise.resolve();
 
   /** The tab button a dragged pane is resting on, and since when. */
   private springTab: { id: string; at: number } | null = null;
@@ -1164,21 +1244,65 @@ export class WateApp {
    * one with this session id, or all of them. The same as pressing each pane's Resume.
    */
   private resumeForRoot(data: string): string {
-    const want = String((JSON.parse(data || "{}") as { session?: string }).session ?? "").trim();
-    const done: { tab: string; pane: string; session_id: string; title: string; cwd: string }[] = [];
+    const args = JSON.parse(data || "{}") as { session?: string; skip?: string[] };
+    const want = String(args.session ?? "").trim();
+    // Sessions another window has just started, and those running anywhere now.
+    const taken = new Map<string, string>((args.skip ?? []).map((id) => [id, "started in another window"]));
+    for (const s of this.agents.list()) if (s.session_id) taken.set(s.session_id, `running in pane ${s.pane_id}`);
+    const done: { tab: string; pane: string; session_id: string; title: string; cwd: string; skipped?: string }[] = [];
+    const entry = (t: Tab, p: Pane, c: SavedClaude, skipped?: string) => ({ tab: t.title, pane: p.id, session_id: c.sessionId ?? "", title: c.title, cwd: c.cwd ?? "", ...(skipped && { skipped }) });
     for (const t of this.tabs) {
       for (const p of t.panes.values()) {
         if (!(p instanceof TerminalPane) || !p.hasNotice()) continue;
         const c = this.offers.offerFor(p.id);
         if (!c || (want && c.sessionId !== want)) continue;
+        const why = c.sessionId ? taken.get(c.sessionId) : undefined;
+        if (why) {
+          // Out of date here: the session is back somewhere else.
+          p.dismissNotice();
+          this.offers.forget(p.id);
+          done.push(entry(t, p, c, `session ${c.sessionId} is ${why}; this pane no longer offers it`));
+          continue;
+        }
+        if (c.sessionId) taken.set(c.sessionId, `started in pane ${p.id}`);
         p.dismissNotice();
         void this.reopenIn(p, c);
-        done.push({ tab: t.title, pane: p.id, session_id: c.sessionId ?? "", title: c.title, cwd: c.cwd ?? "" });
+        done.push(entry(t, p, c));
+      }
+    }
+    // Asked for by id and running already: say where, rather than that nothing offers it.
+    const why = want && !done.some((d) => d.session_id === want) ? taken.get(want) : undefined;
+    if (why) done.push({ tab: "", pane: "", session_id: want, title: "", cwd: "", skipped: `session ${want} is ${why}` });
+    // Asked for by id and offered nowhere: a pane where it ended, back at its shell, will do.
+    if (want && !taken.has(want)) {
+      for (const t of this.tabs) {
+        for (const p of t.panes.values()) {
+          const c = this.ended.get(p.id);
+          if (!(p instanceof TerminalPane) || c?.sessionId !== want || this.agents.forPane(p.id) || !atShell(p)) continue;
+          taken.set(want, `started in pane ${p.id}`);
+          void this.reopenIn(p, c);
+          done.push(entry(t, p, c));
+          break;
+        }
+        if (taken.has(want)) break;
       }
     }
     // The "Reopen N agents?" question is answered once nothing is left to reopen.
     if (done.length && this.reopenCard?.isConnected && !this.anyReopenOffer()) closeConfirm();
     return JSON.stringify(done);
+  }
+
+  /**
+   * Start a session once more in a pane where it came back without registering with Claude
+   * Code (the backend has ended it, see resumeUnregistered).
+   */
+  private resumeIn(paneId: string, data: string): string {
+    const pane = this.paneById(paneId);
+    if (!(pane instanceof TerminalPane)) throw new Error(`no such pane ${paneId}`);
+    const r = JSON.parse(data || "{}") as { session_id?: string; title?: string; cwd?: string };
+    if (!r.session_id) throw new Error("no session to resume");
+    void this.reopenIn(pane, { title: r.title || "Claude Code", sessionId: r.session_id, cwd: r.cwd || undefined }, true);
+    return "";
   }
 
   /**
@@ -1317,6 +1441,7 @@ export class WateApp {
     if (req.kind === "tab-color") return this.colorForRoot(req.data);
     if (req.kind === "resume") return this.resumeForRoot(req.data);
     if (req.kind === "reoffer") return this.reofferIn(req.pane, req.data);
+    if (req.kind === "resume-in") return this.resumeIn(req.pane, req.data);
     // The root agent's pane lies over the tabs, in none of them; a restart round still has to
     // be able to see whether its input box is free.
     const root = this.rootPanel.pane;
@@ -1360,6 +1485,17 @@ export class WateApp {
       case "close":
         this.closePane(tab, pane);
         return "";
+      case "close-empty": {
+        // The root agent, outside its own tab: only a pane nothing is left in. The backend
+        // has looked already; this is the last look before it goes.
+        if (!(pane instanceof TerminalPane)) throw new Error(`pane ${req.pane} is not a terminal`);
+        if (!atShell(pane)) throw new Error(`pane ${req.pane} runs ${pane.running}`);
+        if (this.agents.forPane(pane.id)) throw new Error(`Claude Code runs in pane ${req.pane}`);
+        const offer = pane.hasNotice() ? this.offers.offerFor(pane.id) : undefined;
+        if (offer) throw new Error(`pane ${req.pane} still offers "${offer.title}" for resuming; wate_session_resume brings it back`);
+        this.closePane(tab, pane);
+        return "";
+      }
       case "focus":
         this.activate(tab);
         tab.setFocus(req.pane);
@@ -1683,6 +1819,7 @@ export class WateApp {
     this.access.delete(pane.id);
     this.paneStatus.delete(pane.id);
     this.offers.forget(pane.id);
+    this.ended.delete(pane.id);
     tab.remove(pane.id);
     if (tab.isEmpty) this.closeTab(tab);
     else tab.focusPane();

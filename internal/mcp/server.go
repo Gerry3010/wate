@@ -247,7 +247,9 @@ func register(s *mcp.Server) {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "wate_pane_close",
-		Description: "Close a pane. Tidy up the ones you opened when you are done with them." + scope,
+		Description: "Close a pane. Tidy up the ones you opened when you are done with them." + scope +
+			"\n\nThe root agent may also close an empty pane in any tab: one whose shell sits at its prompt, " +
+			"with nothing running and no session offered for resuming.",
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in paneIn) (*mcp.CallToolResult, any, error) {
 		if _, err := send(ctl.Request{Cmd: "pane-close", Target: in.Pane}); err != nil {
 			return nil, nil, err

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -60,6 +61,9 @@ type CtlService struct {
 	server  *ctl.Server
 	// OnHook is set by the agent service.
 	OnHook func(HookEvent)
+	// registryDoubt is set once a session started a second time still did not register: then
+	// wate stops starting unregistered sessions again for this run (see resumeUnregistered).
+	registryDoubt atomic.Bool
 }
 
 func NewCtlService(pty *PtyService, cfg *ConfigService, windows *WindowService, bridge *PaneBridge, access *AccessService) *CtlService {
@@ -553,6 +557,21 @@ func targetOf(r ctl.Request, caller string) string {
 	return caller
 }
 
+// notEmpty says why a pane is more than a shell at its prompt, "" when it is just that.
+func (c *CtlService) notEmpty(pane string) string {
+	cmd, err := c.pty.Command(pane)
+	if err != nil {
+		return err.Error()
+	}
+	if cmd.Name != "" {
+		return "it runs " + cmd.Name
+	}
+	if a := c.agents(); a != nil && a.ClaudePid(pane) != 0 {
+		return "Claude Code runs in it"
+	}
+	return ""
+}
+
 // pane handles everything that acts on one pane, with the rights checked first.
 func (c *CtlService) pane(r ctl.Request) (any, error) {
 	from := c.caller(r)
@@ -615,7 +634,15 @@ func (c *CtlService) pane(r ctl.Request) (any, error) {
 
 	case "pane-close":
 		if err := c.access.Allow(from, target, RightManage); err != nil {
-			return nil, err
+			if !c.pty.IsRootToken(r.Token) {
+				return nil, err
+			}
+			// The root agent tidies up after sessions it ended and brought back elsewhere: a
+			// pane left at its shell, with nothing running in it, it may close in any tab.
+			if why := c.notEmpty(target); why != "" {
+				return nil, fmt.Errorf("%v, and the root agent may close a pane there only when it is empty: %s", err, why)
+			}
+			return c.askPane(target, "close-empty", map[string]any{})
 		}
 		return c.askPane(target, "close", map[string]any{})
 

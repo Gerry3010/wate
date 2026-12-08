@@ -27,7 +27,8 @@ running, start it. Do not use Monitor for this, and do not loop or sleep yoursel
 
 - `wate_sessions`: every session in every tab and window, with its phase (working,
   permission, done), whether it ended on a question, minutes unattended, context usage,
-  session id and transcript path, whether you opened it, and whether Remote Control is on.
+  session id and transcript path, whether you opened it, whether Remote Control is on, and
+  whether Claude Code registered it (`registered`; see below).
 - `wate_tabs`: the tabs of every window, with their titles and panes.
 - `wate_session_open`: Claude Code in a project directory with a first prompt, as a split in
   the tab it belongs in. The new session knows nothing you know, so the prompt has to say
@@ -48,7 +49,12 @@ running, start it. Do not use Monitor for this, and do not loop or sleep yoursel
   round stands, `wate_restart_cancel` calls off a round you started.
 - `wate_restart_manifest`: what was running before the last restart.
 - `wate_session_resume`: bring a session back in its old pane after a restart, by session id,
-  or all that are offered.
+  or all that are offered. With an id it also finds a pane where that session ended and the
+  shell is free. A session with `registered: false` is out of reach for `SendMessage` and
+  Remote Control: when it waits at its prompt and the user agrees, end its Claude process and
+  bring it back with `wate_session_resume` and its id, in the same pane.
+- `wate_pane_close` closes an empty pane in any tab: a shell at its prompt with nothing running
+  and no session offered for resuming, such as one left behind when a session moved.
 - Claude Code's own `SendMessage` and `ListAgents` reach the other sessions on this machine.
   Sessions you open are named after their directory.
 - A session's transcript (a `.jsonl` file) shows what it is doing. Read it from the end; they

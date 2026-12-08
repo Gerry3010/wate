@@ -29,7 +29,9 @@ type AgentService struct {
 	// focus is per window: with two of them, a single pair would be last-writer-wins and the
 	// unfocused window's blur would silence notifications for the focused one.
 	focus map[WindowID]windowFocus
-	stop  chan struct{}
+	// claims are the sessions being brought back, by session id (see BeginResume).
+	claims map[string]resumeClaim
+	stop   chan struct{}
 }
 
 type windowFocus struct {
@@ -40,7 +42,7 @@ type windowFocus struct {
 func NewAgentService(pty *PtyService, ctl *CtlService, cfg func() config.Config, notices *NoticeService, windows *WindowService) *AgentService {
 	a := &AgentService{
 		tracker: agent.NewTracker(), pty: pty, ctl: ctl, cfg: cfg, notices: notices, windows: windows,
-		focus: map[WindowID]windowFocus{}, stop: make(chan struct{}),
+		focus: map[WindowID]windowFocus{}, claims: map[string]resumeClaim{}, stop: make(chan struct{}),
 	}
 	a.tracker.OnChange = a.onChange
 	ctl.OnHook = func(ev HookEvent) { a.tracker.Hook(ev.Pane, ev.Tab, ev.Event, ev.Data) }
@@ -299,6 +301,75 @@ func (a *AgentService) SetFocus(ctx context.Context, paneID string, windowFocuse
 	if windowFocused && paneID != "" {
 		a.tracker.Acknowledge(paneID)
 	}
+}
+
+// BeginResume is asked before a session is brought back in a pane, and answers why not, or ""
+// to go ahead. Two Claude processes on one transcript write over each other, and on 4 Dec 2026
+// one session came back in two panes: a pane it had failed to come up in still offered it. So
+// a session is refused while it runs in another pane, or was started there a moment ago and
+// may not show yet. Going ahead, wate watches the pane until it knows how the start went.
+func (a *AgentService) BeginResume(r ResumeStart) string {
+	why := a.claimResume(r)
+	if why != "" {
+		// Somebody pressed a Resume block, or the root agent asked: either way they hear why
+		// nothing happened.
+		if a.notices != nil {
+			a.notices.post(Notice{
+				Kind: "wate", Key: "wate:resume:" + r.Pane, Pane: r.Pane,
+				Title: "Not resumed here",
+				Body:  firstNonEmpty(r.Title, r.SessionID) + ": " + why + ".",
+			})
+		}
+		return why
+	}
+	if a.ctl != nil && r.Pane != "" {
+		go a.ctl.watchResume(r)
+	}
+	return ""
+}
+
+func (a *AgentService) claimResume(r ResumeStart) string {
+	if r.SessionID != "" {
+		for _, s := range a.tracker.List() {
+			if s.SessionID == r.SessionID && s.PaneID != r.Pane {
+				return "session " + r.SessionID + " is running in pane " + s.PaneID + " already"
+			}
+		}
+		a.mu.Lock()
+		now := time.Now()
+		if c, ok := a.claims[r.SessionID]; ok && c.pane != r.Pane && now.Sub(c.at) < resumeClaimHold {
+			a.mu.Unlock()
+			return "session " + r.SessionID + " was started in pane " + c.pane + " a moment ago"
+		}
+		a.claims[r.SessionID] = resumeClaim{pane: r.Pane, at: now}
+		for id, c := range a.claims {
+			if now.Sub(c.at) >= resumeClaimHold {
+				delete(a.claims, id)
+			}
+		}
+		a.mu.Unlock()
+	}
+	return ""
+}
+
+// releaseResume gives a claim back once the start in that pane has failed, so the session can
+// be brought back elsewhere.
+func (a *AgentService) releaseResume(session, pane string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c, ok := a.claims[session]; ok && c.pane == pane {
+		delete(a.claims, session)
+	}
+}
+
+// forPane is the session running in a pane.
+func (a *AgentService) forPane(pane string) (agent.Session, bool) {
+	for _, s := range a.tracker.List() {
+		if s.PaneID == pane {
+			return s, true
+		}
+	}
+	return agent.Session{}, false
 }
 
 // Forget drops a closed pane.

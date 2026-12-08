@@ -143,7 +143,9 @@ session as a split to the one that fits, or opens a tab with a fitting name. Whe
 the session it takes you there; when it opened one on its own, the session stays in the
 background. A directory Claude Code does not trust yet always comes to the front, because the
 session first asks you about that. A session it finds in the wrong tab it only moves once you
-have agreed.
+have agreed. Outside its own tab it may close only empty panes, shells at their prompt with
+nothing running and no session offered for resuming, such as the one a session leaves behind
+when it moves.
 
 Ask it for Remote Control and it switches it on. In a running session wate enters
 `/remote-control` at the prompt, as the sidebar's menu does, but only while the session waits
