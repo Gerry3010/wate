@@ -8,7 +8,7 @@ info:
   companyName: "Gerald Hofbauer" # The name of the company
   productName: "wate" # The name of the application
   productIdentifier: "io.github.gerry3010.wate" # The unique product identifier
-  description: "yet another terminal emulator" # The application description
+  description: "Wails Terminal Emulator" # The application description
   copyright: "(c) 2026, Gerald Hofbauer" # Copyright text
   comments: "https://github.com/Gerry3010/wate" # Comments
   version: "0.1.0" # The application version

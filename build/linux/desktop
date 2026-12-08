@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
 Name=wate
-Comment=yet another terminal emulator
+Comment=Wails Terminal Emulator
 # %f: an optional directory to start in ("Open With" on folders, Nautilus extension)
 Exec=/usr/local/bin/wate %f
 Terminal=false

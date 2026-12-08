@@ -18,7 +18,7 @@
         PublisherName="CN=Gerald Hofbauer"
         PublisherDisplayName="Gerald Hofbauer"
         Version="0.1.0.0"
-        PackageDescription="yet another terminal emulator">
+        PackageDescription="Wails Terminal Emulator">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
@@ -26,7 +26,7 @@
         <Applications>
             <Application
                 Id="io.github.gerry3010.wate"
-                Description="yet another terminal emulator"
+                Description="Wails Terminal Emulator"
                 DisplayName="wate"
                 ExecutableName="wate"
                 EntryPoint="Windows.FullTrustApplication">
@@ -43,7 +43,7 @@
             <Framework>false</Framework>
             <DisplayName>wate</DisplayName>
             <PublisherDisplayName>Gerald Hofbauer</PublisherDisplayName>
-            <Description>yet another terminal emulator</Description>
+            <Description>Wails Terminal Emulator</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>

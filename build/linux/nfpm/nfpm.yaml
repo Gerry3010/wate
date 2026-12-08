@@ -10,7 +10,7 @@ version: "0.1.0"
 section: "default"
 priority: "extra"
 maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "yet another terminal emulator"
+description: "Wails Terminal Emulator"
 vendor: "Gerald Hofbauer"
 homepage: "https://github.com/Gerry3010/wate"
 license: "MIT"

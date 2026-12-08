@@ -6,10 +6,10 @@
 		"0000": {
 			"ProductVersion": "0.1.0",
 			"CompanyName": "Gerald Hofbauer",
-			"FileDescription": "yet another terminal emulator",
+			"FileDescription": "Wails Terminal Emulator",
 			"LegalCopyright": "© 2026 Gerald Hofbauer",
 			"ProductName": "wate",
-			"Comments": "wate - yet another terminal emulator"
+			"Comments": "wate - Wails Terminal Emulator"
 		}
 	}
 }

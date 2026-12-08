@@ -15,7 +15,7 @@ import (
 	"github.com/Gerry3010/wate/internal/mcp"
 )
 
-const Usage = `wate — yet another terminal emulator
+const Usage = `wate — Wails Terminal Emulator
 
 usage:
   wate [--config <file>] [<dir>]  start the app (in <dir>); a running wate opens <dir> as a new tab

@@ -16,7 +16,7 @@
   <Properties>
     <DisplayName>wate</DisplayName>
     <PublisherDisplayName>Gerald Hofbauer</PublisherDisplayName>
-    <Description>yet another terminal emulator</Description>
+    <Description>Wails Terminal Emulator</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   
@@ -32,7 +32,7 @@
     <Application Id="io.github.gerry3010.wate" Executable="wate" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="wate"
-        Description="yet another terminal emulator"
+        Description="Wails Terminal Emulator"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
