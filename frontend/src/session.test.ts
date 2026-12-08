@@ -144,10 +144,10 @@ describe("window backups", () => {
         title: "Homepage",
         panes: [{ id: "a", kind: "terminal", cwd: "/home/gerry/Sync-Projekte/Homepage", replay: "\x1b[1mlots of text", claude: { title: "Fix the footer", sessionId: "s1" } }],
       },
-      { tree: leaf("b"), focused: "b", panes: [{ id: "b", kind: "terminal", cwd: "/home/gerry/Sync-Projekte/GO-Projekte/yate", claude: { title: "x" } }] },
+      { tree: leaf("b"), focused: "b", panes: [{ id: "b", kind: "terminal", cwd: "/home/gerry/Sync-Projekte/GO-Projekte/wate", claude: { title: "x" } }] },
       { tree: leaf("c"), focused: "c", panes: [{ id: "c", kind: "terminal", cwd: "/home/gerry/" }] },
       { tree: leaf("d"), focused: "d", panes: [{ id: "d", kind: "editor", path: "/etc/hosts" }] },
-      { tree: leaf("e"), focused: "e", panes: [{ id: "e", kind: "terminal", cwd: "/home/gerry/Sync-Projekte/GO-Projekte/yate" }] },
+      { tree: leaf("e"), focused: "e", panes: [{ id: "e", kind: "terminal", cwd: "/home/gerry/Sync-Projekte/GO-Projekte/wate" }] },
     ],
   };
 
@@ -170,7 +170,7 @@ describe("window backups", () => {
 
   it("names a backup after its first tabs and counts its agents", () => {
     const s = describeBackup(JSON.stringify(backupOf(window)));
-    expect(s).toEqual({ label: "Homepage, yate, ~ +1", tabs: 5, agents: 2 });
+    expect(s).toEqual({ label: "Homepage, wate, ~ +1", tabs: 5, agents: 2 });
     expect(describeBackup("")).toBeNull();
     expect(describeBackup("{broken")).toBeNull();
   });

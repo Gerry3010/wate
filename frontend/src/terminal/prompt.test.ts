@@ -18,7 +18,7 @@ const pending = row("❯ Reply with only the word ok."); // an earlier prompt in
 
 /** Claude Code's screen with `input` as the box's rows; the cursor on the box's first row. */
 function screen(...input: InputCell[][]) {
-  const rows = [pending, row("● ok"), row(""), rule, ...input, rule, row("  ctx 8% | yate")];
+  const rows = [pending, row("● ok"), row(""), rule, ...input, rule, row("  ctx 8% | wate")];
   return { rows, cursor: 4 };
 }
 

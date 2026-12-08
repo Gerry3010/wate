@@ -173,7 +173,7 @@ func TestSessionsSayWhetherRemoteControlIsOn(t *testing.T) {
 
 func TestSessionsStartWithRemoteControlWhenAskedTo(t *testing.T) {
 	c := NewConfigService(filepath.Join(t.TempDir(), "config.toml"))
-	got := c.claudeArgs("", "fix the build", "yate", "nightly")
+	got := c.claudeArgs("", "fix the build", "wate", "nightly")
 	if len(got) < 2 || got[1] != "fix the build" {
 		t.Fatalf("the prompt must come right after the command: %q", got)
 	}
@@ -181,7 +181,7 @@ func TestSessionsStartWithRemoteControlWhenAskedTo(t *testing.T) {
 	if i < 0 || i+1 >= len(got) || got[i+1] != "nightly" {
 		t.Fatalf("no --remote-control nightly: %q", got)
 	}
-	if slices.Contains(c.claudeArgs("", "fix the build", "yate", ""), "--remote-control") {
+	if slices.Contains(c.claudeArgs("", "fix the build", "wate", ""), "--remote-control") {
 		t.Fatal("Remote Control without being asked")
 	}
 }
