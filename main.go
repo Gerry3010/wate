@@ -59,6 +59,11 @@ func main() {
 		case !strings.HasPrefix(args[i], "-"):
 			// `wate <dir>`: open a directory (Nautilus "Open in wate", launchers).
 			initialCwd = args[i]
+		default:
+			// Not passed over: `wate --version` once started a whole second wate, which took
+			// itself for the first one (8 Dec 2026).
+			fmt.Fprintf(os.Stderr, "wate: unknown option %s\n\n%s", args[i], cli.Usage)
+			os.Exit(2)
 		}
 	}
 	if initialCwd != "" {
@@ -149,7 +154,7 @@ func main() {
 
 	wapp := application.New(application.Options{
 		Name:        "wate",
-		Description: "yet another terminal emulator",
+		Description: "Wails Terminal Emulator",
 		// Only ever says no while a restart the user started is still being arranged; the
 		// ordinary ways of closing wate are untouched.
 		ShouldQuit: restartSvc.MayQuit,

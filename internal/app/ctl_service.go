@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -64,6 +65,9 @@ type CtlService struct {
 	// registryDoubt is set once a session started a second time still did not register: then
 	// wate stops starting unregistered sessions again for this run (see resumeUnregistered).
 	registryDoubt atomic.Bool
+	// primaryMu guards resigned: once shutdown has begun, the primary record stays gone.
+	primaryMu sync.Mutex
+	resigned  bool
 }
 
 func NewCtlService(pty *PtyService, cfg *ConfigService, windows *WindowService, bridge *PaneBridge, access *AccessService) *CtlService {
@@ -94,8 +98,47 @@ func (c *CtlService) ServiceStartup(context.Context, application.ServiceOptions)
 		if err := os.MkdirAll(config.StateDir(), 0o755); err == nil {
 			_ = os.WriteFile(ctl.PrimaryFile(config.StateDir()), []byte(s.Path()+"\n"), 0o600)
 		}
+		go c.keepPrimary(primaryCheck)
 	}
 	return nil
+}
+
+// primaryCheck is how often a running wate makes sure the primary record still names it.
+const primaryCheck = 30 * time.Second
+
+// keepPrimary puts the primary record back whenever it has gone. On 8 Dec 2026 it was missing
+// while wate ran (since when, and why, nobody could tell), so a wate started by mistake took
+// itself for the first one: it restored every tab and started a second root agent on the same
+// session, which took Remote Control away from the real one.
+func (c *CtlService) keepPrimary(every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for range t.C {
+		c.primaryMu.Lock()
+		if c.resigned {
+			c.primaryMu.Unlock()
+			return
+		}
+		if ensurePrimary(config.StateDir(), c.server.Path()) {
+			slog.Warn("the primary record was gone; wrote it again", "socket", c.server.Path())
+		}
+		c.primaryMu.Unlock()
+	}
+}
+
+// ensurePrimary writes ours into the primary record unless it names us already or another live
+// wate holds it, and says whether it wrote.
+func ensurePrimary(stateDir, ours string) bool {
+	if data, err := os.ReadFile(ctl.PrimaryFile(stateDir)); err == nil {
+		if strings.TrimSpace(string(data)) == ours {
+			return false
+		}
+		// Clears a record whose wate is gone, and leaves one whose wate still runs.
+		if _, err := ctl.FindPrimary(stateDir); err == nil {
+			return false
+		}
+	}
+	return os.WriteFile(ctl.PrimaryFile(stateDir), []byte(ours+"\n"), 0o600) == nil
 }
 
 func (c *CtlService) ServiceShutdown() error {
@@ -114,6 +157,9 @@ func (c *CtlService) Resign() {
 	if c.server == nil {
 		return
 	}
+	c.primaryMu.Lock()
+	defer c.primaryMu.Unlock()
+	c.resigned = true
 	path := ctl.PrimaryFile(config.StateDir())
 	if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == c.server.Path() {
 		_ = os.Remove(path)
