@@ -145,15 +145,70 @@ func NativeWindow(model string) int {
 	return 200_000
 }
 
+// projectDir is Claude Code's directory for the sessions started in cwd:
+// `~/.claude/projects/<cwd with / → ->`.
+func projectDir(home, cwd string) string {
+	slug := strings.NewReplacer("/", "-", ".", "-", " ", "-").Replace(cwd)
+	return filepath.Join(home, ".claude", "projects", slug)
+}
+
+// sessionIDRe is the shape of a Claude Code session id, a UUID.
+var sessionIDRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// SessionOf is the session a transcript belongs to: Claude Code names the file after it.
+// "" for a path that is not named like that.
+func SessionOf(transcript string) string {
+	id, ok := strings.CutSuffix(filepath.Base(transcript), ".jsonl")
+	if !ok || !sessionIDRe.MatchString(id) {
+		return ""
+	}
+	return id
+}
+
+// TranscriptOf is the transcript of session id started in cwd, if it is there.
+func TranscriptOf(home, cwd, id string) string {
+	if cwd == "" || !sessionIDRe.MatchString(id) {
+		return ""
+	}
+	path := filepath.Join(projectDir(home, cwd), id+".jsonl")
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return path
+}
+
+// NewestSession is the session whose transcript in cwd's project directory was written last,
+// leaving out the sessions in skip: the conversation `claude --continue` would pick there,
+// minus those. "" when there is none.
+func NewestSession(home, cwd string, skip map[string]bool) string {
+	if cwd == "" {
+		return ""
+	}
+	entries, err := os.ReadDir(projectDir(home, cwd))
+	if err != nil {
+		return ""
+	}
+	best, bestTime := "", time.Time{}
+	for _, e := range entries {
+		id := SessionOf(e.Name())
+		if e.IsDir() || id == "" || skip[id] {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().After(bestTime) {
+			best, bestTime = id, info.ModTime()
+		}
+	}
+	return best
+}
+
 // FindTranscript guesses the transcript of a session without hook information: the newest
-// `.jsonl` in Claude Code's project directory for cwd (`~/.claude/projects/<cwd with / → ->`)
-// that was written after since and is not taken.
+// `.jsonl` in Claude Code's project directory for cwd that was written after since and is not
+// taken.
 func FindTranscript(home, cwd string, since time.Time, taken map[string]bool) string {
 	if cwd == "" {
 		return ""
 	}
-	slug := strings.NewReplacer("/", "-", ".", "-", " ", "-").Replace(cwd)
-	dir := filepath.Join(home, ".claude", "projects", slug)
+	dir := projectDir(home, cwd)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""

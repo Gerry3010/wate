@@ -476,8 +476,9 @@ export class WateApp {
       detail: [c.cwd ? shortPath(c.cwd) : "", c.model ?? "", c.contextPercent ? `context ${c.contextPercent} %` : ""].filter(Boolean).join("  ·  "),
       action: c.sessionId ? "Resume" : "Continue",
       // The hint is the short form; what actually runs carries the flags as well, and the
-      // inline MCP definition among them is far too long to put in front of anybody.
-      hint: c.sessionId ? `${cmd()} --resume ${c.sessionId}` : `${cmd()} --continue`,
+      // inline MCP definition among them is far too long to put in front of anybody. Without
+      // a session id the backend picks the conversation when the block is pressed.
+      hint: c.sessionId ? `${cmd()} --resume ${c.sessionId}` : "The newest conversation in this folder that is not open in another pane",
       onActivate: () => void this.reopenIn(pane, c).then(() => pane.focus()),
     };
   }
@@ -495,19 +496,24 @@ export class WateApp {
   private async startResume(pane: TerminalPane, c: SavedClaude, retry: boolean): Promise<boolean> {
     if (this.paneById(pane.id) !== pane) return false;
     // The backend has the last word: it knows every window's sessions, and watches the start.
-    const refused = await AgentService.BeginResume({
+    // For a pane saved without a session id it also picks the conversation: never
+    // `claude --continue`, which on 11 Dec 2026 took one running in another tab.
+    const cwd = c.cwd || (await pane.cwd().catch(() => ""));
+    const verdict = await AgentService.BeginResume({
       pane: pane.id,
       session_id: c.sessionId ?? "",
       title: c.title,
-      cwd: c.cwd ?? "",
+      cwd,
       tab: this.tabOfPane(pane.id)?.title ?? "",
       retry,
     }).catch((err) => {
       console.warn("resume:", err);
-      return "";
+      // Without the backend's word a known session still comes back, an unknown one does not.
+      return { session_id: c.sessionId ?? "", refused: c.sessionId ? "" : String(err) };
     });
-    if (refused) {
-      console.warn(`resume in ${pane.id}: ${refused}`);
+    const id = verdict.session_id;
+    if (verdict.refused || !id) {
+      console.warn(`resume in ${pane.id}: ${verdict.refused || "no session to resume"}`);
       this.offers.forget(pane.id);
       this.scheduleSave();
       return false;
@@ -517,8 +523,8 @@ export class WateApp {
     // with the same flags one wate starts itself, or it returns without the pane tools and
     // cannot answer a restart with anything but the shell.
     const cmd = this.config.claude.command || "claude";
-    const args = (await ConfigService.ClaudeArgs(c.sessionId ?? "").catch(() => null)) ?? [cmd];
-    pane.runCommand(shellCommand(c.sessionId ? args : [...args, "--continue"]));
+    const args = (await ConfigService.ClaudeArgs(id).catch(() => null)) ?? [cmd, "--resume", id];
+    pane.runCommand(shellCommand(args));
     return true;
   }
 
@@ -532,8 +538,10 @@ export class WateApp {
     for (const tab of tabs) {
       for (const p of tab.panes.values()) {
         if (!(p instanceof TerminalPane) || !p.hasNotice()) continue;
+        // A pane saved without a session id keeps its block for a click: which conversation
+        // was in it is a guess, and not one to make for every pane at once.
         const c = this.offers.offerFor(p.id);
-        if (c) waiting.push([p, c]);
+        if (c?.sessionId) waiting.push([p, c]);
       }
     }
     if (waiting.length === 0) return;
@@ -1277,7 +1285,12 @@ export class WateApp {
         if (!(p instanceof TerminalPane) || !p.hasNotice()) continue;
         const c = this.offers.offerFor(p.id);
         if (!c || (want && c.sessionId !== want)) continue;
-        const why = c.sessionId ? taken.get(c.sessionId) : undefined;
+        if (!c.sessionId) {
+          // Not brought back with the others, the same as the "Reopen" question leaves it.
+          done.push(entry(t, p, c, "no session id was saved for this pane; its Resume block stays, and pressing it continues the newest conversation in its directory that is not open in another pane"));
+          continue;
+        }
+        const why = taken.get(c.sessionId);
         if (why) {
           // Out of date here: the session is back somewhere else.
           p.dismissNotice();
@@ -1285,7 +1298,7 @@ export class WateApp {
           done.push(entry(t, p, c, `session ${c.sessionId} is ${why}; this pane no longer offers it`));
           continue;
         }
-        if (c.sessionId) taken.set(c.sessionId, `started in pane ${p.id}`);
+        taken.set(c.sessionId, `started in pane ${p.id}`);
         p.dismissNotice();
         void this.reopenIn(p, c);
         done.push(entry(t, p, c));
@@ -1345,10 +1358,10 @@ export class WateApp {
     return "";
   }
 
-  /** Whether any restored pane in this window still offers its session. */
+  /** Whether any restored pane in this window still offers a session the "Reopen" question covers. */
   private anyReopenOffer(): boolean {
     for (const t of this.tabs) {
-      for (const p of t.panes.values()) if (p instanceof TerminalPane && p.hasNotice() && this.offers.offerFor(p.id)) return true;
+      for (const p of t.panes.values()) if (p instanceof TerminalPane && p.hasNotice() && this.offers.offerFor(p.id)?.sessionId) return true;
     }
     return false;
   }

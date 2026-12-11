@@ -35,7 +35,7 @@ type restartIn struct {
 }
 
 type resumeIn struct {
-	SessionID string `json:"session_id,omitempty" jsonschema:"the Claude Code session to bring back (from wate_restart_manifest); empty brings back every one that is offered"`
+	SessionID string `json:"session_id,omitempty" jsonschema:"the Claude Code session to bring back (from wate_restart_manifest); empty brings back every one that is offered with a session id"`
 }
 
 type sessionPaneIn struct {

@@ -79,6 +79,11 @@ type Session struct {
 	transcriptTriedAt time.Time
 	// transcriptGuessed is set while TranscriptPath is a guess rather than a hook's word.
 	transcriptGuessed bool
+	// idFrom says where SessionID came from: "hook" (Claude Code said so), "resume" (wate
+	// started the session by that id) or "transcript" (the file name of TranscriptPath, which
+	// Claude Code names after the session). A session no hook reaches is still known by id
+	// that way, so it is saved with one and nobody starts it a second time.
+	idFrom string
 	// Quiet is set while the session's last prompt came from wate itself (WatePrompt): wate
 	// asked it something, and the turn that answers is nobody's news. It lasts until the next
 	// prompt from anyone else, so the idle reminder that follows a minute later stays quiet too.
@@ -102,6 +107,13 @@ func (s *Session) setTranscript(path string, guessed bool) {
 	s.TranscriptPath, s.transcriptGuessed = path, guessed
 	s.transcriptSize, s.titleTried = -1, false
 	s.Title, s.Context, s.ContextPercent = "", Context{}, 0
+	// The id goes with the transcript it was read from; a hook's or wate's own word stays.
+	if s.idFrom == "" || s.idFrom == "transcript" {
+		s.SessionID, s.idFrom = SessionOf(path), "transcript"
+		if s.SessionID == "" {
+			s.idFrom = ""
+		}
+	}
 }
 
 // Transcript re-reads are paced: an active session appends constantly, and the sidebar's
@@ -113,17 +125,29 @@ const (
 	titleRetryMinimum = 4 * 1024
 )
 
+// expectHold is how long wate's word on the session it is starting in a pane waits for Claude
+// to show up there (see Expect).
+const expectHold = time.Minute
+
+// expected is a session wate is starting in a pane by its id.
+type expected struct {
+	id string
+	at time.Time
+}
+
 // Tracker is the in-memory session table.
 type Tracker struct {
 	mu       sync.Mutex
 	sessions map[string]*Session
-	now      func() time.Time
+	// expect holds, per pane, the session wate has just started there by id (see Expect).
+	expect map[string]expected
+	now    func() time.Time
 	// OnChange is called (outside the lock) whenever a session changes.
 	OnChange func(Session)
 }
 
 func NewTracker() *Tracker {
-	return &Tracker{sessions: map[string]*Session{}, now: time.Now}
+	return &Tracker{sessions: map[string]*Session{}, expect: map[string]expected{}, now: time.Now}
 }
 
 // hookPayload is the subset of Claude Code's hook JSON we care about.
@@ -193,8 +217,9 @@ func (t *Tracker) Hook(paneID, tabID, event string, data []byte) {
 	s := t.get(paneID, tabID)
 	s.Source = "hook"
 	if p.SessionID != "" {
-		s.SessionID = p.SessionID
+		s.SessionID, s.idFrom = p.SessionID, "hook"
 	}
+	delete(t.expect, paneID)
 	if p.Cwd != "" {
 		s.Cwd = p.Cwd
 	}
@@ -320,6 +345,7 @@ func (t *Tracker) RefreshContexts(home string, window int) {
 	var changed []Session
 	now := t.now()
 	for _, s := range t.sessions {
+		dirty := false
 		if s.TranscriptPath == "" {
 			// Scanning the project directory for a transcript that is not there yet is not
 			// worth doing twice a second.
@@ -327,17 +353,24 @@ func (t *Tracker) RefreshContexts(home string, window int) {
 				continue
 			}
 			s.transcriptTriedAt = now
-			path := t.guessTranscript(home, s)
+			// A session known by id has its transcript named after it; only one known by
+			// nothing but its directory needs a guess.
+			path, guessed := TranscriptOf(home, s.Cwd, s.SessionID), false
+			if s.SessionID == "" {
+				path, guessed = t.guessTranscript(home, s), true
+			}
 			if path == "" {
 				continue
 			}
-			s.setTranscript(path, true)
+			id := s.SessionID
+			s.setTranscript(path, guessed)
+			// Not a title or context change, but it is what the session is saved under.
+			dirty = s.SessionID != id
 		}
 		st, err := os.Stat(s.TranscriptPath)
 		if err != nil {
 			continue
 		}
-		dirty := false
 		// A transcript whose early entries hold no usable title will not grow one out of thin
 		// air: try again only once it has grown, not on every tick.
 		if s.Title == "" && (!s.titleTried || st.Size()-s.titleTriedSize >= titleRetryMinimum) {
@@ -396,6 +429,21 @@ func (t *Tracker) guessTranscript(home string, s *Session) string {
 	return FindTranscript(home, s.Cwd, s.StartedAt, taken)
 }
 
+// Expect tells the tracker that wate is starting session id in pane (`claude --resume id`).
+// Claude Code may not report the session itself (no hooks reach it, no record in
+// ~/.claude/sessions); without this it would be known by its directory only, saved without an
+// id, and resumed by guessing the next time.
+func (t *Tracker) Expect(paneID, id string) {
+	if paneID == "" || id == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// Kept for the session that shows up next, not given to one still in the table: the pane
+	// is at its shell, so that one has ended and the poller has not noticed yet.
+	t.expect[paneID] = expected{id: id, at: t.now()}
+}
+
 // Observe reports process-based detection: claude is (not) running in the pane.
 // It never downgrades a hook-driven status while the process is still alive.
 func (t *Tracker) Observe(paneID, tabID string, running bool, cwd string) {
@@ -410,6 +458,10 @@ func (t *Tracker) Observe(paneID, tabID string, running bool, cwd string) {
 		s.Cwd = cwd
 		s.StartedAt = t.now()
 		s.UpdatedAt = s.StartedAt
+		if e, ok := t.expect[paneID]; ok && s.StartedAt.Sub(e.at) < expectHold {
+			s.SessionID, s.idFrom = e.id, "resume"
+		}
+		delete(t.expect, paneID)
 		// No guess before the session's own hook has had time to name its transcript: after a
 		// wate restart every pane resumes at once, and a guess in the first seconds took a
 		// neighbour's transcript.

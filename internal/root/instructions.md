@@ -52,7 +52,9 @@ running, start it. Do not use Monitor for this, and do not loop or sleep yoursel
   or all that are offered. With an id it also finds a pane where that session ended and the
   shell is free. A session with `registered: false` is out of reach for `SendMessage` and
   Remote Control: when it waits at its prompt and the user agrees, end its Claude process and
-  bring it back with `wate_session_resume` and its id, in the same pane.
+  bring it back with `wate_session_resume` and its id, in the same pane. A pane saved without
+  a session id is not brought back with the others; it is listed under `skipped`, and the user
+  decides whether to press its Resume block.
 - `wate_pane_close` closes an empty pane in any tab: a shell at its prompt with nothing running
   and no session offered for resuming, such as one left behind when a session moved.
 - Claude Code's own `SendMessage` and `ListAgents` reach the other sessions on this machine.

@@ -303,13 +303,31 @@ func (a *AgentService) SetFocus(ctx context.Context, paneID string, windowFocuse
 	}
 }
 
-// BeginResume is asked before a session is brought back in a pane, and answers why not, or ""
-// to go ahead. Two Claude processes on one transcript write over each other, and on 4 Dec 2026
-// one session came back in two panes: a pane it had failed to come up in still offered it. So
-// a session is refused while it runs in another pane, or was started there a moment ago and
-// may not show yet. Going ahead, wate watches the pane until it knows how the start went.
-func (a *AgentService) BeginResume(r ResumeStart) string {
-	why := a.claimResume(r)
+// ResumeVerdict answers BeginResume: the session to start, or why none is.
+type ResumeVerdict struct {
+	SessionID string `json:"session_id"`
+	Refused   string `json:"refused,omitempty"`
+}
+
+// BeginResume is asked before a session is brought back in a pane, and answers which session to
+// start there, or why not. Two Claude processes on one transcript write over each other, and on
+// 4 Dec 2026 one session came back in two panes: a pane it had failed to come up in still
+// offered it. So a session is refused while it runs in another pane, or was started there a
+// moment ago and may not show yet. Going ahead, wate watches the pane until it knows how the
+// start went.
+//
+// A pane saved without a session id is never handed `claude --continue`: that takes the newest
+// conversation in the directory, and on 11 Dec 2026 two panes got one that was running in
+// another tab. It gets the newest one that runs nowhere and is not being brought back, by id,
+// so the checks above cover it as well.
+func (a *AgentService) BeginResume(r ResumeStart) ResumeVerdict {
+	why := ""
+	if r.SessionID == "" {
+		r.SessionID, why = a.newestFree(r.Cwd)
+	}
+	if why == "" {
+		why = a.claimResume(r)
+	}
 	if why != "" {
 		// Somebody pressed a Resume block, or the root agent asked: either way they hear why
 		// nothing happened.
@@ -317,15 +335,46 @@ func (a *AgentService) BeginResume(r ResumeStart) string {
 			a.notices.post(Notice{
 				Kind: "wate", Key: "wate:resume:" + r.Pane, Pane: r.Pane,
 				Title: "Not resumed here",
-				Body:  firstNonEmpty(r.Title, r.SessionID) + ": " + why + ".",
+				Body:  firstNonEmpty(r.Title, r.SessionID, "Claude Code") + ": " + why + ".",
 			})
 		}
-		return why
+		return ResumeVerdict{Refused: why}
 	}
+	a.tracker.Expect(r.Pane, r.SessionID)
 	if a.ctl != nil && r.Pane != "" {
 		go a.ctl.watchResume(r)
 	}
-	return ""
+	return ResumeVerdict{SessionID: r.SessionID}
+}
+
+// newestFree is the conversation a pane saved without a session id continues: the newest in
+// cwd, leaving out those running in a pane or being brought back. why says why there is none.
+func (a *AgentService) newestFree(cwd string) (id, why string) {
+	if cwd == "" {
+		return "", "no session id was saved for this pane, and no directory to continue one in"
+	}
+	busy := map[string]bool{}
+	for _, s := range a.tracker.List() {
+		if s.SessionID != "" {
+			busy[s.SessionID] = true
+		} else if s.Cwd == cwd {
+			// Its transcript may well be the newest one there.
+			return "", "no session id was saved for this pane, and pane " + s.PaneID +
+				" runs a session in the same directory that wate knows no id for"
+		}
+	}
+	a.mu.Lock()
+	now := time.Now()
+	for id, c := range a.claims {
+		if now.Sub(c.at) < resumeClaimHold {
+			busy[id] = true
+		}
+	}
+	a.mu.Unlock()
+	if id = agent.NewestSession(homeDir(), cwd, busy); id == "" {
+		return "", "no session id was saved for this pane, and " + cwd + " has no conversation that is not open in another pane"
+	}
+	return id, ""
 }
 
 func (a *AgentService) claimResume(r ResumeStart) string {

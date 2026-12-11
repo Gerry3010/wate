@@ -255,6 +255,14 @@ Each `## [x.y.z]` section becomes the body of the matching GitHub release.
   DataTransfer: it advertises `text/uri-list` and then hands out nothing.
 
 ### Fixed
+- After a reboot on 11 Dec 2026, two sessions came back twice and two others not at all. Their
+  panes had been saved without a session id, because no hook had ever reached those sessions,
+  and wate brought such a pane back with `claude --continue`. That takes the newest conversation
+  in the directory, and in both directories it was one already running in another tab. A
+  session no hook reaches is now saved under the id its transcript is named after, or the one
+  wate resumed it with. A pane saved without an id is left out when all sessions come back.
+  Pressing its Resume block continues the newest conversation in its directory that is not open
+  in another pane, by id, so the check against starting a session twice covers it as well.
 - A floating root drawer or drop-down covered the Claude sidebar. They now stop at its edge
   while it is open, and the Root button moves left of both.
 - `wate --version` started a whole second wate: unknown options were passed over. It came up as
